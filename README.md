@@ -16,11 +16,11 @@ RLO4OBS is an OBS overlay for Rocket League. It reads live match data from Rocke
 
 ### Live Overlay
 
-![RLO4OBS live overlay](assets/screenshots/overlay-main.png)
+<img src="assets/screenshots/overlay-main.png" alt="RLO4OBS live overlay" width="640">
 
 ### Settings Menu
 
-![RLO4OBS settings menu](assets/screenshots/overlay-settings.png)
+<img src="assets/screenshots/overlay-settings.png" alt="RLO4OBS settings menu" width="640">
 
 ## Project Files
 
@@ -69,6 +69,43 @@ The bridge uses these local ports:
 
 - Rocket League TCP data: `127.0.0.1:49123`
 - Overlay WebSocket: `127.0.0.1:49126`
+
+## Rocket League Settings
+
+RLO4OBS uses Rocket League's local Stats API. No overlay data is sent to an external server.
+
+RLO4OBS expects the Stats API to run on TCP port `49123`. The standard configuration is:
+
+```ini
+[TAGame.MatchStatsExporter_TA]
+Port=49123
+PacketSendRate=30
+```
+
+Create or edit this file:
+
+```text
+C:\Users\<USERNAME>\Documents\My Games\Rocket League\TAGame\Config\TAStatsAPI.ini
+```
+
+After changing or creating the file, fully close and restart Rocket League.
+
+The configuration can also be created automatically with the community Python package `rlstatsapi`:
+
+```powershell
+py -m pip install rlstatsapi
+py -c "from rlstatsapi import configure_stats_api; configure_stats_api(enabled=True, port=49123, packet_send_rate=30)"
+```
+
+Restart Rocket League after running the command.
+
+Additional requirements:
+
+- Keep Rocket League and OBS running on the same Windows computer.
+- Start an online or offline match, exhibition, training session, or replay that provides match-player data.
+- The match must be active for live players and statistics to appear. The overlay is hidden in the main menu and during inactive match phases.
+- Open **Rocket League > Settings > Interface** and enable player name display if you want to verify the exact own-player name in the scoreboard.
+- Do not expose ports `49123` or `49126` to the internet. Both ports are intended for local connections only.
 
 ## Usage
 
