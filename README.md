@@ -12,6 +12,16 @@ RLO4OBS is an OBS overlay for Rocket League. It reads live match data from Rocke
 - Small, medium, and large own-player statistics
 - Automatic reconnect and match-inactivity handling
 
+## Screenshots
+
+### Live Overlay
+
+![RLO4OBS live overlay](assets/screenshots/overlay-main.png)
+
+### Settings Menu
+
+![RLO4OBS settings menu](assets/screenshots/overlay-settings.png)
+
 ## Project Files
 
 - `rlo4obs_logic.py` - active OBS Python bridge for Rocket League and the overlay
