@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>Rocket League HUD Overlay</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Global colors, base typography, and transparent background */
+        :root {
+            --team-blue: #008cff;
+            --team-orange: #ff8c00;
+            --team-color: var(--team-orange); 
+            --glass: rgba(10, 10, 15, 0.85);
+            --border-glow: rgba(255, 255, 255, 0.1);
+        }
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            font-family: 'Arial Black', sans-serif; color: white;
+            text-transform: uppercase; font-style: italic;
+            background: transparent;
+        }
+        .team-blue { --team-color: var(--team-blue); }
+        .team-orange { --team-color: var(--team-orange); }
+
+        /* --- Own-player statistics in the lower-left corner --- */
+        #stats-container {
+            position: absolute; bottom: 40px; left: 40px;
+            display: flex; gap: 15px; background: var(--glass);
+            padding: 15px 25px; border-left: 6px solid var(--team-color);
+            backdrop-filter: blur(12px); border-radius: 6px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 1px solid var(--border-glow);
+        }
+        .stat-item { text-align: center; min-width: 80px; }
+        .stat-value { font-size: 32px; font-weight: 900; display: block; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        .stat-label { font-size: 11px; color: #aaa; letter-spacing: 1px; margin-top: 4px; }
+        .stat-label i { margin-right: 4px; color: var(--team-color); }
+        #stats-container.stats-small { gap: 8px; padding: 9px 14px; }
+        #stats-container.stats-small .stat-item { min-width: 58px; }
+        #stats-container.stats-small .stat-value { font-size: 22px; }
+        #stats-container.stats-small .stat-label { font-size: 9px; }
+        #stats-container.stats-medium { gap: 12px; padding: 12px 20px; }
+        #stats-container.stats-medium .stat-item { min-width: 70px; }
+        #stats-container.stats-medium .stat-value { font-size: 27px; }
+        #stats-container.stats-medium .stat-label { font-size: 10px; }
+
+        /* --- Speedometer and boost display in the lower-right corner --- */
+        #speed-boost-group {
+            position: absolute; bottom: 40px; right: 40px;
+            display: flex; flex-direction: column; align-items: center; gap: 5px;
+        }
+        #speed-container {
+            background: var(--glass); padding: 4px 15px;
+            border-radius: 20px; font-size: 18px; font-weight: 900;
+            border: 1px solid var(--border-glow);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+        }
+        #speed-number { font-size: 22px; color: #fff; }
+        .speed-unit { font-size: 12px; color: #aaa; margin-left: 2px; }
+
+        #boost-wrapper { width: 170px; height: 170px; position: relative; }
+        .boost-circle-svg { transform: rotate(-90deg); width: 100%; height: 100%; }
+        #boost-fill {
+            fill: none; stroke: var(--team-color); stroke-width: 14;
+            stroke-linecap: round; stroke-dasharray: 440;
+            transition: stroke-dashoffset 0.05s linear, stroke 0.1s ease;
+        }
+        #boost-number {
+            position: absolute; inset: 0; display: grid; place-items: center;
+            font-size: 56px;
+            font-weight: 900; text-shadow: 0 0 20px rgba(0,0,0,0.9);
+        }
+
+        /* --- Temporary match-event popup --- */
+        #event-popup {
+            position: absolute; top: 22%; left: 50%;
+            transform: translateX(-50%) scale(0.8);
+            background: linear-gradient(90deg, transparent 0%, var(--team-color) 50%, transparent 100%);
+            padding: 12px 80px; font-size: 42px; opacity: 0; font-weight: 900;
+            transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-shadow: 0 3px 6px rgba(0,0,0,0.5);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        }
+        .show-event { opacity: 1 !important; transform: translateX(-50%) scale(1.05); }
+
+        /* --- Split team leaderboards --- */
+        .leaderboard-container {
+            position: absolute; top: 30px;
+            background: var(--glass); padding: 15px;
+            border-radius: 6px; width: 450px;
+            border: 1px solid var(--border-glow);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transition: opacity 0.5s ease-in-out, transform 0.25s ease, left 0.3s ease, right 0.3s ease; /* Smooth transitions when the sides switch */
+        }
+        #leaderboard-blue-main { border-top: 4px solid var(--team-blue); }
+        #leaderboard-orange-main { border-top: 4px solid var(--team-orange); }
+
+        /* Positioning classes for the left and right sides */
+        .pos-left { left: 30px; right: auto; }
+        .pos-right { right: 30px; left: auto; }
+
+        .leaderboard-header {
+            font-size: 14px; color: #aaa; margin-bottom: 10px;
+            border-bottom: 2px solid rgba(255,255,255,0.1); padding-bottom: 5px;
+            display: grid; grid-template-columns: 140px 310px;
+            align-items: center; box-sizing: border-box;
+        }
+        .player-row {
+            display: grid; grid-template-columns: 140px 55px 40px 40px 40px 40px 40px;
+            align-items: center; justify-items: center; padding: 6px 0; font-size: 14px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .player-row.blue-side { border-left: 4px solid var(--team-blue); }
+        .player-row.orange-side { border-left: 4px solid var(--team-orange); }
+        
+        .p-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; padding-left: 5px; box-sizing: border-box;}
+        .p-score { width: 100%; font-weight: 900; color: #fff; text-align: center; box-sizing: border-box; }
+        .p-stat { text-align: center; color: #ddd; font-size: 13px; }
+        .leaderboard-columns { width: 100%; align-items: center; justify-items: center; }
+        .icon-header { width: 100%; text-align: center; color: #777; font-size: 12px; }
+
+        /* --- Settings menu and switches --- */
+        .component-hidden { display: none !important; }
+        #settings-menu {
+            position: absolute; top: 60px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 15, 20, 0.95); border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px; padding: 15px; width: 300px; max-height: calc(100vh - 90px); overflow-y: auto;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 10000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: white;
+        }
+        #settings-menu h3 { margin: 0 0 15px 0; font-size: 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 5px; }
+        .menu-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 14px; }
+        .menu-section { border-top: 1px solid rgba(255,255,255,0.1); margin-top: 12px; padding-top: 12px; }
+        .menu-section h4 { margin: 0 0 8px; font-size: 13px; color: #bbb; }
+        .menu-text, .menu-color { border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #222; color: white; }
+        .menu-text { width: 150px; padding: 5px 7px; }
+        .stats-size-row { display: block; }
+        .stats-size-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+        .stats-size-option { padding: 6px 8px; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #333; color: white; cursor: pointer; }
+        .stats-size-option[aria-pressed="true"] { background: #2ecc71; color: #111; }
+        .menu-color { width: 50px; height: 28px; padding: 2px; cursor: pointer; }
+        .color-control { position: relative; display: inline-flex; }
+        .color-swatch-button { width: 50px; height: 28px; border: 2px solid rgba(255,255,255,0.35); border-radius: 5px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+        .color-picker-popover {
+            display: none; position: absolute; right: calc(100% + 10px); top: -8px; width: 210px;
+            padding: 12px; border: 1px solid rgba(255,255,255,0.16); border-radius: 8px;
+            background: rgba(25,25,32,0.98); box-shadow: 0 10px 30px rgba(0,0,0,0.55); z-index: 10002;
+        }
+        .color-picker-popover.open { display: block; }
+        .color-picker-preview { width: 100%; height: 44px; border-radius: 5px; margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.2); }
+        .color-range-row { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: #bbb; }
+        .color-range-row input { width: 100%; accent-color: #fff; }
+        .color-hex-row { display: grid; grid-template-columns: 1fr auto; gap: 7px; margin-top: 9px; }
+        .color-hex-row input { width: 100%; box-sizing: border-box; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #17171c; color: white; padding: 6px 8px; font-family: monospace; }
+        .color-hex-row button { border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #333; color: white; cursor: pointer; }
+        .color-presets { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-top: 9px; }
+        .color-presets button { height: 20px; border: 1px solid rgba(255,255,255,0.25); border-radius: 3px; cursor: pointer; padding: 0; }
+        .column-config { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; margin: 5px 0; font-size: 13px; }
+        .column-config label { display: flex; align-items: center; gap: 6px; }
+        .column-config button { width: 25px; height: 25px; padding: 0; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #333; color: white; cursor: pointer; }
+        .column-config button:disabled { opacity: 0.35; cursor: default; }
+        .menu-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+        .menu-actions button { border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; background: #333; color: white; padding: 6px 9px; cursor: pointer; }
+        .switch { position: relative; display: inline-block; width: 44px; height: 22px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #333; transition: .3s; border-radius: 22px; border: 1px solid rgba(255,255,255,0.1); }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; }
+        input:checked + .slider { background-color: #2ecc71; }
+        input:checked + .slider:before { transform: translateX(22px); }
+
+        /* --- Automatic hiding when a match is inactive --- */
+        .match-hidden {
+            opacity: 0 !important;
+            pointer-events: none;
+            transition: opacity 0.5s ease-in-out !important;
+        }
+
+        /* Fade existing overlay elements smoothly */
+        #stats-container, #speed-boost-group, .leaderboard-container {
+            transition: opacity 0.5s ease-in-out, transform 0.25s ease;
+        }
+    </style>
+</head>
+<body class="team-orange">
+
+    <!-- Settings for team colors, player name, visibility, and leaderboard columns -->
+    <div id="settings-menu" style="display: none;">
+        <h3>Overlay Optionen</h3>
+        <div class="menu-row">
+            <span>Blaues Team</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-blue-team" checked onchange="updateVisibility('leaderboard-blue-main', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row">
+            <span>Oranges Team</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-orange-team" checked onchange="updateVisibility('leaderboard-orange-main', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row">
+            <span>Boost-Kreis</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-boost" checked onchange="updateVisibility('boost-fill', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row">
+            <span>Boost-Zahl</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-boost-num" checked onchange="updateVisibility('boost-number', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row">
+            <span>Geschwindigkeit</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-speed" checked onchange="updateVisibility('speed-container', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row">
+            <span>Spieler-Stats</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-stats" checked onchange="updateVisibility('stats-container', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-row stats-size-row">
+            <span id="stats-size-label">Größe Spielerstatistik</span>
+            <div class="stats-size-options" id="stats-size-setting" role="group" aria-labelledby="stats-size-label">
+                <button type="button" class="stats-size-option" data-size="small" aria-pressed="false" onclick="previewStatsSize('small')">Klein</button>
+                <button type="button" class="stats-size-option" data-size="medium" aria-pressed="false" onclick="previewStatsSize('medium')">Mittel</button>
+                <button type="button" class="stats-size-option" data-size="large" aria-pressed="false" onclick="previewStatsSize('large')">Groß</button>
+            </div>
+        </div>
+        <div class="menu-row">
+            <span>Verbindungs-Log</span>
+            <label class="switch">
+                <input type="checkbox" id="toggle-debug-log" onchange="updateVisibility('debug-log', this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="menu-section">
+            <h4>Teamfarben</h4>
+            <div class="menu-row">
+                <label>Blaues Team</label>
+                <div class="color-control">
+                    <input type="hidden" id="blue-team-color" value="#008cff">
+                    <button type="button" class="color-swatch-button" id="blue-color-swatch" style="background:#008cff" onclick="toggleColorPicker('blue')" aria-label="Farbe für blaues Team wählen"></button>
+                    <div class="color-picker-popover" id="blue-color-picker"></div>
+                </div>
+            </div>
+            <div class="menu-row">
+                <label>Oranges Team</label>
+                <div class="color-control">
+                    <input type="hidden" id="orange-team-color" value="#ff8c00">
+                    <button type="button" class="color-swatch-button" id="orange-color-swatch" style="background:#ff8c00" onclick="toggleColorPicker('orange')" aria-label="Farbe für oranges Team wählen"></button>
+                    <div class="color-picker-popover" id="orange-color-picker"></div>
+                </div>
+            </div>
+        </div>
+        <div class="menu-section">
+            <h4>Eigener Spieler</h4>
+            <div class="menu-row"><label for="player-name-setting">Spielername</label><input class="menu-text" id="player-name-setting" type="text" value="RandomLuck."></div>
+        </div>
+        <div class="menu-section">
+            <h4>Tabellenspalten (Reihenfolge)</h4>
+            <div id="column-config-list"></div>
+        </div>
+        <div class="menu-actions">
+            <button type="button" onclick="resetOverlaySettings()">Zurücksetzen</button>
+            <button type="button" onclick="saveOverlaySettings()">Speichern</button>
+        </div>
+    </div>
+
+    <!-- Own-player statistics displayed along the bottom of the overlay -->
+    <div id="stats-container">
+        <div class="stat-item"><span class="stat-value" id="val-goals">0</span><span class="stat-label"><i class="fa-solid fa-futbol"></i>Tore</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-assists">0</span><span class="stat-label"><i class="fa-solid fa-hands-helping"></i>Passes</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-saves">0</span><span class="stat-label"><i class="fa-solid fa-shield-halved"></i>Saves</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-shots">0</span><span class="stat-label"><i class="fa-solid fa-crosshairs"></i>Shots</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-demos">0</span><span class="stat-label"><i class="fa-solid fa-burst"></i>Demos</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-touches">0</span><span class="stat-label"><i class="fa-solid fa-hand"></i>Touches</span></div>
+        <div class="stat-item"><span class="stat-value" id="val-cartouches">0</span><span class="stat-label"><i class="fa-solid fa-car-side"></i>Car Touches</span></div>
+    </div>
+
+    <!-- Temporary notification for notable match events -->
+    <div id="event-popup">EPIC SAVE!</div>
+
+    <!-- Speed and boost indicators on the right side -->
+    <div id="speed-boost-group">
+        <div id="speed-container">
+            <span id="speed-number">0</span><span class="speed-unit">km/h</span>
+        </div>
+        <div id="boost-wrapper">
+            <svg class="boost-circle-svg">
+                <circle cx="85" cy="85" r="70" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="14"></circle>
+                <circle id="boost-fill" cx="85" cy="85" r="70"></circle>
+            </svg>
+            <div id="boost-number">0</div>
+        </div>
+    </div>
+
+    <!-- Separate leaderboard panels for the blue and orange teams -->
+    <div id="leaderboard-blue-main" class="leaderboard-container pos-left"> 
+        <div class="leaderboard-header" id="leaderboard-header-blue">
+            <span id="team-name-blue" style="color: var(--team-blue)">Blaues Team</span>
+            <div class="leaderboard-columns"></div>
+        </div>
+        <div id="player-rows-blue"></div>
+    </div>
+
+    <div id="leaderboard-orange-main" class="leaderboard-container pos-right"> 
+        <div class="leaderboard-header" id="leaderboard-header-orange">
+            <span id="team-name-orange" style="color: var(--team-orange)">Oranges Team</span>
+            <div class="leaderboard-columns"></div>
+        </div>
+        <div id="player-rows-orange"></div>
+    </div>
+
+    <script>
+        // Default overlay settings and labels/icons for each leaderboard column
+        const DEFAULT_OVERLAY_SETTINGS = {
+            blueTeamColor: "#008cff",
+            orangeTeamColor: "#ff8c00",
+            playerName: "RandomLuck.",
+            statsSize: "large",
+            statsVisible: true,
+            columns: [
+                { key: "name", visible: true },
+                { key: "score", visible: true },
+                { key: "goals", visible: true },
+                { key: "assists", visible: true },
+                { key: "saves", visible: true },
+                { key: "shots", visible: true },
+                { key: "demos", visible: true },
+                { key: "touches", visible: true },
+                { key: "cartouches", visible: true }
+            ]
+        };
+
+        const COLUMN_DEFINITIONS = {
+            name: { label: "Spieler", icon: "" },
+            score: { label: "PTS", icon: "" },
+            goals: { label: "Tore", icon: '<i class="fa-solid fa-futbol"></i>' },
+            assists: { label: "Pässe", icon: '<i class="fa-solid fa-hands-helping"></i>' },
+            saves: { label: "Saves", icon: '<i class="fa-solid fa-shield-halved"></i>' },
+            shots: { label: "Shots", icon: '<i class="fa-solid fa-crosshairs"></i>' },
+            demos: { label: "Demos", icon: '<i class="fa-solid fa-burst"></i>' },
+            touches: { label: "Touches", icon: '<i class="fa-solid fa-hand"></i>' },
+            cartouches: { label: "Car Touches", icon: '<i class="fa-solid fa-car-side"></i>' }
+        };
+
+        let overlaySettings = loadOverlaySettings();
+        let MY_PLAYER_NAME = overlaySettings.playerName;
+
+// Initialize the boost indicator and the on-overlay connection status
+const circle = document.getElementById('boost-fill');
+const circumference = 2 * Math.PI * 70;
+if (circle) circle.style.strokeDashoffset = circumference;
+
+const debugDiv = document.createElement('div');
+debugDiv.id = "debug-log";
+debugDiv.style = "position:absolute; bottom:20px; left:50%; transform:translateX(-50%); background:rgba(10,10,15,0.85); color:#aaa; padding:8px 16px; font-family:monospace; z-index:9999; font-size:11px; text-align:center; border-radius:4px; border:1px solid rgba(255,255,255,0.05); box-shadow:0 4px 10px rgba(0,0,0,0.3); font-style:normal; text-transform:none;";
+debugDiv.innerText = "Searching for the Python bridge on port 49126...";
+debugDiv.classList.add('component-hidden');
+document.body.appendChild(debugDiv);
+
+// Load browser-stored settings and merge them with safe defaults
+function cloneDefaultSettings() {
+    return JSON.parse(JSON.stringify(DEFAULT_OVERLAY_SETTINGS));
+}
+
+// Read saved settings and validate columns and colors
+function loadOverlaySettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem("rlo4obsOverlaySettings"));
+        if (!saved) return cloneDefaultSettings();
+        const defaults = cloneDefaultSettings();
+        const validKeys = Object.keys(COLUMN_DEFINITIONS);
+        const columns = Array.isArray(saved.columns)
+            ? saved.columns.filter(column => validKeys.includes(column.key))
+            : defaults.columns;
+        return {
+            blueTeamColor: saved.blueTeamColor || defaults.blueTeamColor,
+            orangeTeamColor: saved.orangeTeamColor || defaults.orangeTeamColor,
+            playerName: saved.playerName || defaults.playerName,
+            statsSize: ["small", "medium", "large"].includes(saved.statsSize) ? saved.statsSize : defaults.statsSize,
+            statsVisible: typeof saved.statsVisible === "boolean" ? saved.statsVisible : defaults.statsVisible,
+            columns: validKeys.map(key => {
+                const configured = columns.find(column => column.key === key);
+                const defaultColumn = defaults.columns.find(column => column.key === key);
+                const column = configured || (defaultColumn ? { ...defaultColumn } : { key, visible: false });
+                if (key === "name") column.visible = true;
+                return column;
+            }).sort((a, b) => {
+                if (a.key === "name") return -1;
+                if (b.key === "name") return 1;
+                const aIndex = columns.findIndex(column => column.key === a.key);
+                const bIndex = columns.findIndex(column => column.key === b.key);
+                return aIndex < 0 ? 1 : bIndex < 0 ? -1 : aIndex - bIndex;
+            })
+        };
+    } catch (error) {
+        console.warn("Could not load saved overlay settings:", error);
+        return cloneDefaultSettings();
+    }
+}
+
+// Preset palette and color conversion helpers for the built-in color picker
+const COLOR_PRESETS = [
+    "#008cff", "#0057ff", "#6542ff", "#a93cff", "#ff3cac",
+    "#ff1744", "#ff5722", "#ff8c00", "#ffd600", "#8bc34a",
+    "#00c853", "#00bfa5", "#00bcd4", "#607d8b", "#ffffff", "#202020"
+];
+
+// Normalize and validate hex colors before converting between color formats
+function normalizeHex(value) {
+    let hex = String(value || "").trim().replace("#", "");
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+        hex = hex.split("").map(character => character + character).join("");
+    }
+    return /^[0-9a-fA-F]{6}$/.test(hex) ? "#" + hex.toLowerCase() : null;
+}
+
+// Convert a hex color to HSL values for the color picker sliders
+function hexToHsl(hex) {
+    const normalized = normalizeHex(hex);
+    if (!normalized) return { h: 0, s: 100, l: 50 };
+    const r = parseInt(normalized.slice(1, 3), 16) / 255;
+    const g = parseInt(normalized.slice(3, 5), 16) / 255;
+    const b = parseInt(normalized.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+        const delta = max - min;
+        s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+        if (max === r) h = (g - b) / delta + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / delta + 2;
+        else h = (r - g) / delta + 4;
+        h *= 60;
+    }
+    return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+// Convert HSL slider values back to a hex color
+function hslToHex(h, s, l) {
+    s /= 100;
+    l /= 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    const toHex = value => Math.round((value + m) * 255).toString(16).padStart(2, "0");
+    return "#" + toHex(r) + toHex(g) + toHex(b);
+}
+
+// Build a team's color picker once and wire up its controls
+function buildColorPicker(team) {
+    const popover = document.getElementById(team + "-color-picker");
+    if (!popover || popover.dataset.built === "true") return;
+    popover.dataset.built = "true";
+    popover.innerHTML = `
+        <div class="color-picker-preview" data-role="preview"></div>
+        <div class="color-range-row"><span>Farbton</span><input type="range" min="0" max="359" data-role="hue"></div>
+        <div class="color-range-row"><span>Sättigung</span><input type="range" min="0" max="100" data-role="saturation"></div>
+        <div class="color-range-row"><span>Helligkeit</span><input type="range" min="0" max="100" data-role="lightness"></div>
+        <div class="color-hex-row"><input type="text" maxlength="7" data-role="hex" spellcheck="false"><button type="button" data-role="apply">OK</button></div>
+        <div class="color-presets"></div>
+    `;
+    const presets = popover.querySelector(".color-presets");
+    COLOR_PRESETS.forEach(color => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.style.background = color;
+        button.title = color;
+        button.addEventListener("click", () => setPickerColor(team, color));
+        presets.appendChild(button);
+    });
+    ["hue", "saturation", "lightness"].forEach(role => {
+        popover.querySelector('[data-role="' + role + '"]').addEventListener("input", () => updatePickerFromRanges(team));
+    });
+    popover.querySelector('[data-role="hex"]').addEventListener("change", event => {
+        const color = normalizeHex(event.target.value);
+        if (color) setPickerColor(team, color);
+    });
+    popover.querySelector('[data-role="apply"]').addEventListener("click", () => {
+        applyPickerColor(team);
+        popover.classList.remove("open");
+    });
+}
+
+// Synchronize a team's color picker with its current setting
+function syncPicker(team) {
+    buildColorPicker(team);
+    const hidden = document.getElementById(team + "-team-color");
+    setPickerColor(team, hidden.value);
+}
+
+// Keep the preview, sliders, and hex input in sync
+function setPickerColor(team, color) {
+    const popover = document.getElementById(team + "-color-picker");
+    const normalized = normalizeHex(color);
+    if (!popover || !normalized) return;
+    const hsl = hexToHsl(normalized);
+    popover.querySelector('[data-role="hue"]').value = hsl.h;
+    popover.querySelector('[data-role="saturation"]').value = hsl.s;
+    popover.querySelector('[data-role="lightness"]').value = hsl.l;
+    popover.querySelector('[data-role="hex"]').value = normalized;
+    popover.querySelector('[data-role="preview"]').style.background = normalized;
+}
+
+// Refresh the color preview when any HSL slider changes
+function updatePickerFromRanges(team) {
+    const popover = document.getElementById(team + "-color-picker");
+    const h = Number(popover.querySelector('[data-role="hue"]').value);
+    const s = Number(popover.querySelector('[data-role="saturation"]').value);
+    const l = Number(popover.querySelector('[data-role="lightness"]').value);
+    setPickerColor(team, hslToHex(h, s, l));
+}
+
+// Apply the selected color to the team's settings
+function applyPickerColor(team) {
+    const popover = document.getElementById(team + "-color-picker");
+    const color = normalizeHex(popover.querySelector('[data-role="hex"]').value);
+    if (!color) return;
+    document.getElementById(team + "-team-color").value = color;
+    document.getElementById(team + "-color-swatch").style.background = color;
+}
+
+// Open the requested color picker and close any other picker popovers
+function toggleColorPicker(team) {
+    ["blue", "orange"].forEach(otherTeam => {
+        if (otherTeam !== team) document.getElementById(otherTeam + "-color-picker").classList.remove("open");
+    });
+    syncPicker(team);
+    document.getElementById(team + "-color-picker").classList.toggle("open");
+}
+
+// Apply a size preset to the own-player statistics panel
+function applyStatsSize(size) {
+    const statsContainer = document.getElementById("stats-container");
+    if (statsContainer) {
+        statsContainer.classList.remove("stats-small", "stats-medium", "stats-large");
+        statsContainer.classList.add("stats-" + size);
+    }
+    document.querySelectorAll("#stats-size-setting .stats-size-option").forEach(button => {
+        button.setAttribute("aria-pressed", String(button.dataset.size === size));
+    });
+}
+
+function previewStatsSize(size) {
+    if (!["small", "medium", "large"].includes(size)) return;
+    overlaySettings.statsSize = size;
+    applyStatsSize(size);
+}
+
+// Apply active settings to the page styles and settings controls
+function applyOverlaySettings() {
+    document.documentElement.style.setProperty("--team-blue", overlaySettings.blueTeamColor);
+    document.documentElement.style.setProperty("--team-orange", overlaySettings.orangeTeamColor);
+    MY_PLAYER_NAME = overlaySettings.playerName;
+    document.getElementById("blue-team-color").value = overlaySettings.blueTeamColor;
+    document.getElementById("orange-team-color").value = overlaySettings.orangeTeamColor;
+    document.getElementById("blue-color-swatch").style.background = overlaySettings.blueTeamColor;
+    document.getElementById("orange-color-swatch").style.background = overlaySettings.orangeTeamColor;
+    document.getElementById("player-name-setting").value = overlaySettings.playerName;
+    document.getElementById("toggle-stats").checked = overlaySettings.statsVisible;
+    const statsContainer = document.getElementById("stats-container");
+    applyStatsSize(overlaySettings.statsSize);
+    if (statsContainer) statsContainer.classList.toggle("component-hidden", !overlaySettings.statsVisible);
+    renderColumnConfig();
+    renderLeaderboardLayouts();
+}
+
+// Derive the visible columns and leaderboard layout from the current settings
+function getVisibleColumns() {
+    return overlaySettings.columns.filter(column => column.visible);
+}
+
+// Build the visibility toggles and order controls for leaderboard columns
+function renderColumnConfig() {
+    const list = document.getElementById("column-config-list");
+    if (!list) return;
+    list.innerHTML = "";
+    overlaySettings.columns.forEach((column, index) => {
+        const definition = COLUMN_DEFINITIONS[column.key];
+        const item = document.createElement("div");
+        item.className = "column-config";
+        item.innerHTML = `
+            <label><input type="checkbox" data-column-key="${column.key}" ${column.visible ? "checked" : ""} ${column.key === "name" ? "disabled" : ""}> ${definition.label}${column.key === "name" ? " (fest)" : ""}</label>
+            <button type="button" data-move="-1" data-column-index="${index}" ${index === 0 || column.key === "name" ? "disabled" : ""} title="Nach oben">&#9650;</button>
+            <button type="button" data-move="1" data-column-index="${index}" ${index === overlaySettings.columns.length - 1 || column.key === "name" ? "disabled" : ""} title="Nach unten">&#9660;</button>
+        `;
+        item.querySelector("input").addEventListener("change", event => {
+            if (column.key === "name") {
+                event.target.checked = true;
+                column.visible = true;
+            } else {
+            column.visible = event.target.checked;
+            }
+            renderLeaderboardLayouts();
+        });
+        item.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+            const offset = Number(button.dataset.move);
+            const newIndex = index + offset;
+            if (newIndex < 0 || newIndex >= overlaySettings.columns.length) return;
+            const [moved] = overlaySettings.columns.splice(index, 1);
+            overlaySettings.columns.splice(newIndex, 0, moved);
+            renderColumnConfig();
+            renderLeaderboardLayouts();
+        }));
+        list.appendChild(item);
+    });
+}
+
+// Calculate the widths, grid tracks, and header icons for both leaderboards
+function renderLeaderboardLayouts() {
+    const columns = getVisibleColumns();
+    const grid = columns.map(column => column.key === "name" ? "140px" : (column.key === "score" ? "55px" : "40px")).join(" ");
+    ["leaderboard-blue-main", "leaderboard-orange-main"].forEach(id => {
+        const container = document.getElementById(id);
+        if (container) container.style.width = `${Math.max(180, 140 + columns.filter(column => column.key !== "name").length * 40 + (columns.some(column => column.key === "score") ? 15 : 0) + 30)}px`;
+    });
+
+    document.querySelectorAll(".leaderboard-header").forEach(header => {
+        header.style.gridTemplateColumns = grid ? `140px ${grid.replace("140px ", "")}` : "140px";
+    });
+    document.querySelectorAll(".player-row").forEach(row => {
+        row.style.gridTemplateColumns = grid;
+    });
+
+    ["leaderboard-header-blue", "leaderboard-header-orange"].forEach(id => {
+        const header = document.getElementById(id);
+        if (!header) return;
+        const target = header.querySelector(".leaderboard-columns");
+        target.style.display = "grid";
+        target.style.gridTemplateColumns = grid.replace("140px ", "");
+        target.innerHTML = "";
+        columns.filter(column => column.key !== "name").forEach(column => {
+            const definition = COLUMN_DEFINITIONS[column.key];
+            const span = document.createElement("span");
+            span.className = "icon-header";
+            span.innerHTML = definition.icon || definition.label;
+            target.appendChild(span);
+        });
+    });
+}
+
+// Save the current overlay settings
+function saveOverlaySettings() {
+    const nameColumn = overlaySettings.columns.find(column => column.key === "name");
+    if (nameColumn) nameColumn.visible = true;
+    overlaySettings.blueTeamColor = document.getElementById("blue-team-color").value;
+    overlaySettings.orangeTeamColor = document.getElementById("orange-team-color").value;
+    overlaySettings.playerName = document.getElementById("player-name-setting").value.trim() || "RandomLuck.";
+    overlaySettings.statsVisible = document.getElementById("toggle-stats").checked;
+    localStorage.setItem("rlo4obsOverlaySettings", JSON.stringify(overlaySettings));
+    applyOverlaySettings();
+    const menu = document.getElementById("settings-menu");
+    if (menu) menu.style.display = "none";
+}
+
+// Clear custom settings and restore the defaults
+function resetOverlaySettings() {
+    overlaySettings = cloneDefaultSettings();
+    localStorage.removeItem("rlo4obsOverlaySettings");
+    applyOverlaySettings();
+}
+
+// Close color-picker popovers when a click occurs outside them
+document.addEventListener("click", event => {
+    if (!event.target.closest(".color-control")) {
+        ["blue", "orange"].forEach(team => {
+            const popover = document.getElementById(team + "-color-picker");
+            if (popover) popover.classList.remove("open");
+        });
+    }
+    if (!event.target.closest("#settings-menu")) {
+        toggleSettingsMenu();
+    }
+});
+
+// Shared state for the WebSocket connection and live-data inactivity timer
+let ws;
+let inactivityTimer = null;
+
+// Find team names across the different data structures used by live packets
+function getTeamNameFromSocket(matchData, teamNum) {
+    if (!matchData || typeof matchData !== "object") return null;
+
+    const side = teamNum === 0 ? "Blue" : "Orange";
+    const nameKeys = [
+        "Name", "TeamName", "ClubName", "DisplayName",
+        "LongName", "ShortName", "Title"
+    ];
+
+    function cleanName(value) {
+        if (typeof value === "string") {
+            const name = value.trim();
+            return name || null;
+        }
+        return null;
+    }
+
+    const directTeamCollections = [
+        matchData?.Game?.Teams,
+        matchData?.Teams,
+        matchData?.Game?.Team,
+        matchData?.Team
+    ];
+
+    for (const collection of directTeamCollections) {
+        if (Array.isArray(collection)) {
+            const team = collection.find(item =>
+                item && Number(item.TeamNum ?? item.TeamNumber ?? item.TeamId ?? item.TeamID) === teamNum
+            );
+            if (team) {
+                for (const nameKey of nameKeys) {
+                    const name = cleanName(team[nameKey]);
+                    if (name) return name;
+                }
+            }
+        } else if (collection && typeof collection === "object") {
+            const teamNumber = collection.TeamNum ?? collection.TeamNumber ?? collection.TeamId ?? collection.TeamID;
+            if (teamNumber === undefined || Number(teamNumber) === teamNum) {
+                for (const nameKey of nameKeys) {
+                    const name = cleanName(collection[nameKey]);
+                    if (name) return name;
+                }
+            }
+        }
+    }
+
+    const directKeys = teamNum === 0
+        ? ["TeamBlueName", "BlueTeamName", "Team0Name", "BlueName", "Team0", "BlueTeam"]
+        : ["TeamOrangeName", "OrangeTeamName", "Team1Name", "OrangeName", "Team1", "OrangeTeam"];
+
+    for (const key of directKeys) {
+        const value = matchData[key];
+        if (typeof value === "string") {
+            const name = cleanName(value);
+            if (name) return name;
+        } else if (value && typeof value === "object") {
+            for (const nameKey of nameKeys) {
+                const name = cleanName(value[nameKey]);
+                if (name) return name;
+            }
+        }
+    }
+
+    function findTeamObject(value, depth) {
+        if (!value || typeof value !== "object" || depth > 8) return null;
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                const name = findTeamObject(item, depth + 1);
+                if (name) return name;
+            }
+            return null;
+        }
+
+        const explicitTeamNum = value.TeamNum ?? value.TeamNumber ?? value.TeamId ?? value.TeamID;
+        if (explicitTeamNum !== undefined && Number(explicitTeamNum) === teamNum) {
+            for (const nameKey of nameKeys) {
+                const name = cleanName(value[nameKey]);
+                if (name) return name;
+            }
+        }
+
+        const sideKey = value[side] ?? value[side.toLowerCase()];
+        if (sideKey && typeof sideKey === "object") {
+            for (const nameKey of nameKeys) {
+                const name = cleanName(sideKey[nameKey]);
+                if (name) return name;
+            }
+        }
+
+        for (const [key, child] of Object.entries(value)) {
+            if (/^(blue|orange|teamblue|teamorange|team0|team1|teams)$/i.test(key)) {
+                const name = findTeamObject(child, depth + 1);
+                if (name) return name;
+            }
+        }
+        return null;
+    }
+
+    return findTeamObject(matchData, 0);
+}
+
+// Reset displayed values when there is no active match
+function clearMatchUI() {
+    const blueContainer = document.getElementById('player-rows-blue');
+    const orangeContainer = document.getElementById('player-rows-orange');
+    if (blueContainer) blueContainer.innerHTML = "";
+    if (orangeContainer) orangeContainer.innerHTML = "";
+
+    const fields = ['val-goals','val-assists','val-saves','val-shots','val-demos','val-touches','val-cartouches','boost-number','speed-number'];
+    fields.forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.innerText = '0';
+    });
+
+    const blueNameField = document.getElementById('team-name-blue');
+    const orangeNameField = document.getElementById('team-name-orange');
+    if (blueNameField) blueNameField.innerText = 'Blaues Team';
+    if (orangeNameField) orangeNameField.innerText = 'Oranges Team';
+
+    if (circle) circle.style.strokeDashoffset = circumference;
+}
+
+// Hide the overlay when no live data has arrived within the timeout
+function resetInactivityTimer() {
+    if (inactivityTimer) {
+        clearTimeout(inactivityTimer);
+    }
+    inactivityTimer = setTimeout(() => {
+        setMatchUIActive(false);
+        if (debugDiv) {
+            debugDiv.innerText = "🟡 No live data received - overlay hidden";
+        }
+    }, 1800);
+}
+
+// Toggle all match-specific UI elements and clear their values when inactive
+function setMatchUIActive(isActive) {
+    const elementsToHide = [
+        document.getElementById('stats-container'),
+        document.getElementById('speed-boost-group'),
+        document.getElementById('leaderboard-blue-main'),
+        document.getElementById('leaderboard-orange-main')
+    ];
+    elementsToHide.forEach(el => {
+        if (el) {
+            if (isActive) {
+                el.classList.remove('match-hidden');
+            } else {
+                el.classList.add('match-hidden');
+            }
+        }
+    });
+
+    if (!isActive) {
+        clearMatchUI();
+    }
+}
+
+// Connect to the local WebSocket server and reconnect automatically after disconnects
+function connectWebSocket() {
+    ws = new WebSocket("ws://127.0.0.1:49126");
+
+    ws.onopen = () => { 
+        debugDiv.innerText = "🟢 Connected successfully! Waiting for live data...";
+        resetInactivityTimer();
+    };
+    
+    ws.onclose = () => { 
+        debugDiv.innerText = "🔴 Connection lost. Retrying in 2 seconds...";
+        setMatchUIActive(false);
+        setTimeout(connectWebSocket, 2000); // Retry the connection after two seconds
+    };
+
+    ws.onerror = (error) => {
+        console.error("WebSocket error:", error);
+    };
+
+    ws.onmessage = (event) => {
+        try {
+            if (!event.data) return;
+
+            // Packets may contain nested JSON data or a direct match object
+            let matchData = null;
+            let parsedPacket = null;
+            try {
+                parsedPacket = JSON.parse(event.data);
+                if (parsedPacket && parsedPacket.Data !== undefined) {
+                    matchData = typeof parsedPacket.Data === 'string' ? JSON.parse(parsedPacket.Data) : parsedPacket.Data;
+                } else if (parsedPacket && (parsedPacket.Players || parsedPacket.Game)) {
+                    matchData = parsedPacket;
+                }
+            } catch (parseError) {
+                console.error("Failed to parse WebSocket message:", parseError);
+                return;
+            }
+
+            const eventName = parsedPacket && parsedPacket.Event ? parsedPacket.Event : null;
+            if (eventName === 'MatchDestroyed' || eventName === 'MatchEnded' || eventName === 'PodiumStart') {
+                setMatchUIActive(false);
+                debugDiv.innerText = `🟡 Match ended (${eventName})`;
+                return;
+            }
+
+            if (!matchData || (!Array.isArray(matchData.Players) && !matchData.Game)) {
+                return;
+            }
+
+            resetInactivityTimer();
+            const players = matchData.Players || [];
+
+            // Hide the match UI when no players are present, such as in the main menu
+            if (players.length === 0) {
+                debugDiv.innerText = "🟢 Connected (main menu / waiting for a match...)";
+                setMatchUIActive(false);
+                return;
+            }
+
+            setMatchUIActive(true);
+            debugDiv.innerText = `🟢 Receiving live data!`;
+
+            // Find the configured player, falling back to the first player if needed
+            let me = players.find(p => p && p.Name === MY_PLAYER_NAME);
+            if (!me && players.length > 0) {
+                me = players[0];
+            }
+
+            // Render the split leaderboards, sorting players by score and assigning each to a team
+            try {
+                const blueContainer = document.getElementById('player-rows-blue');
+                const orangeContainer = document.getElementById('player-rows-orange');
+                
+                if (blueContainer && orangeContainer) {
+                    blueContainer.innerHTML = "";
+                    orangeContainer.innerHTML = "";
+                    
+                    const sortedPlayers = [...players].sort((a, b) => (Number(b.Score) || 0) - (Number(a.Score) || 0));
+                    
+                    sortedPlayers.forEach(p => {
+                        if (!p) return;
+                        
+                        const sideClass = Number(p.TeamNum) === 0 ? 'blue-side' : 'orange-side';
+                        const row = document.createElement('div');
+                        row.className = `player-row ${sideClass}`;
+                        row.style.gridTemplateColumns = getVisibleColumns()
+                            .map(column => column.key === "name" ? "140px" : (column.key === "score" ? "55px" : "40px"))
+                            .join(" ");
+                        getVisibleColumns().forEach(column => {
+                            let value = "";
+                            if (column.key === "name") value = p.Name || "Unbekannt";
+                            else if (column.key === "score") value = p.Score || 0;
+                            else if (column.key === "touches") value = p.Touches || 0;
+                            else if (column.key === "cartouches") value = p.CarTouches || 0;
+                            else value = p[column.key.charAt(0).toUpperCase() + column.key.slice(1)] || 0;
+                            const span = document.createElement("span");
+                            span.className = column.key === "name" ? "p-name" : (column.key === "score" ? "p-score" : "p-stat");
+                            span.textContent = value;
+                            row.appendChild(span);
+                        });
+                        
+                        if (Number(p.TeamNum) === 0) {
+                            blueContainer.appendChild(row);
+                        } else {
+                            orangeContainer.appendChild(row);
+                        }
+                    });
+                }
+            } catch (le) { console.error("Leaderboard rendering error:", le); }
+
+            // Update the speedometer, boost, own-player statistics, team names, and panel positions
+            try {
+                if (me) {
+                    if (debugDiv) debugDiv.innerText += ` | Player: ${me.Name} | Boost: ${Math.round(me.Boost || 0)}%`;
+                    document.body.className = Number(me.TeamNum) === 0 ? 'team-blue' : 'team-orange';
+                    
+                    // Place the player's own team on the nearer side of the screen
+                    const blueLboard = document.getElementById('leaderboard-blue-main');
+                    const orangeLboard = document.getElementById('leaderboard-orange-main');
+                    
+                    if (blueLboard && orangeLboard) {
+                        if (Number(me.TeamNum) === 1) { 
+                            blueLboard.style.left = "auto"; blueLboard.style.right = "30px";
+                            orangeLboard.style.left = "30px"; orangeLboard.style.right = "auto";
+                        } else {
+                            blueLboard.style.left = "30px"; blueLboard.style.right = "auto";
+                            orangeLboard.style.left = "auto"; orangeLboard.style.right = "30px";
+                        }
+                    }
+
+                    // Resolve team names from the available packet fields
+                    const blueNameField = document.getElementById('team-name-blue');
+                    const orangeNameField = document.getElementById('team-name-orange');
+                    
+                    const socketBlueName = getTeamNameFromSocket(matchData, 0);
+                    const socketOrangeName = getTeamNameFromSocket(matchData, 1);
+                    const finalBlueName = socketBlueName || "Blaues Team";
+                    const finalOrangeName = socketOrangeName || "Oranges Team";
+
+                    if (blueNameField) blueNameField.innerText = finalBlueName;
+                    if (orangeNameField) orangeNameField.innerText = finalOrangeName;
+                    
+                    // Update the boost ring, speed, and own-player statistic values
+                    if (circle) {
+                        const offset = circumference - ((me.Boost || 0) / 100) * circumference;
+                        circle.style.strokeDashoffset = offset;
+                    }
+                    if (document.getElementById('boost-number')) document.getElementById('boost-number').innerText = Math.round(me.Boost || 0);
+                    if (document.getElementById('speed-number')) {
+                        const speedKmh = Number(me.Speed);
+                        document.getElementById('speed-number').innerText =
+                            Number.isFinite(speedKmh) ? Math.round(speedKmh) : 0;
+                    }
+                    if (document.getElementById('val-goals')) document.getElementById('val-goals').innerText = me.Goals || 0;
+                    if (document.getElementById('val-assists')) document.getElementById('val-assists').innerText = me.Assists || 0;
+                    if (document.getElementById('val-saves')) document.getElementById('val-saves').innerText = me.Saves || 0;
+                    if (document.getElementById('val-shots')) document.getElementById('val-shots').innerText = me.Shots || 0;
+                    if (document.getElementById('val-demos')) document.getElementById('val-demos').innerText = me.Demos || 0;
+                    if (document.getElementById('val-touches')) document.getElementById('val-touches').innerText = me.Touches || 0;
+                    if (document.getElementById('val-cartouches')) document.getElementById('val-cartouches').innerText = me.CarTouches || 0;
+                }
+            } catch (se) { console.error("HUD update error:", se); }
+
+        } catch (ge) { console.error("Global JSON processing error:", ge); }
+    };
+}
+
+// Apply saved settings and start the initial connection attempt
+applyOverlaySettings();
+connectWebSocket();
+
+// Toggle the settings menu when the overlay background is clicked
+function toggleSettingsMenu() {
+    const menu = document.getElementById('settings-menu');
+    if (menu) {
+        menu.style.display = (menu.style.display === 'none') ? 'block' : 'none';
+    }
+}
+
+// Show or hide an individual overlay component from its switch
+function updateVisibility(elementId, isVisible) {
+    const element = document.getElementById(elementId);
+    if (element) {
+        if (elementId === "stats-container") {
+            overlaySettings.statsVisible = isVisible;
+        }
+        if (isVisible) {
+            element.classList.remove('component-hidden');
+        } else {
+            element.classList.add('component-hidden');
+        }
+    } else {
+        console.warn(`Element with ID '${elementId}' was not found.`);
+    }
+}
+    </script>
+</body>
+</html>
