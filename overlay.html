@@ -1044,7 +1044,7 @@ function connectWebSocket() {
                         document.getElementById('speed-number').innerText = roundedSpeed;
                         const speedContainer = document.getElementById('speed-container');
                         if (speedContainer) {
-                            speedContainer.classList.toggle('supersonic', roundedSpeed >= 220);
+                            speedContainer.classList.toggle('supersonic', speedKmh >= 79.2);
                         }
                     }
                     if (document.getElementById('val-goals')) document.getElementById('val-goals').innerText = me.Goals || 0;
