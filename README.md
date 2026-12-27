@@ -173,4 +173,6 @@ Restart OBS after installation.
 
 ## License
 
-No license is currently specified. A license should be added before third-party reuse or redistribution.
+RLO4OBS is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+RLO4OBS is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU General Public License v3](LICENSE) for the full license text.

@@ -5,6 +5,9 @@ import hashlib
 import base64
 import time
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 RLO4OBS contributors
+
 RL_PORT = 49123
 WS_PORT = 49125
 connected_clients = []

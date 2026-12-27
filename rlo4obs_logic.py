@@ -6,6 +6,9 @@ import asyncio
 import time
 import websockets
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 RLO4OBS contributors
+
 # Local Rocket League TCP feed and browser-overlay WebSocket endpoints.
 RL_IP = "127.0.0.1"
 RL_PORT = 49123
