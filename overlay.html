@@ -52,9 +52,10 @@
         /* --- Speedometer and boost display in the lower-right corner --- */
         #speed-boost-group {
             position: absolute; bottom: 40px; right: 40px;
-            display: flex; flex-direction: column; align-items: center; gap: 5px;
+            width: 170px; height: 213px;
         }
         #speed-container {
+            position: absolute; top: 0; left: 50%; transform: translateX(-50%);
             background: var(--glass); padding: 4px 15px;
             border-radius: 20px; font-size: 18px; font-weight: 900;
             border: 1px solid var(--border-glow);
@@ -63,7 +64,7 @@
         #speed-number { font-size: 22px; color: #fff; }
         .speed-unit { font-size: 12px; color: #aaa; margin-left: 2px; }
 
-        #boost-wrapper { width: 170px; height: 170px; position: relative; }
+        #boost-wrapper { width: 170px; height: 170px; position: absolute; right: 0; bottom: 0; }
         .boost-circle-svg { transform: rotate(-90deg); width: 100%; height: 100%; }
         #boost-fill {
             fill: none; stroke: var(--team-color); stroke-width: 14;
@@ -71,9 +72,11 @@
             transition: stroke-dashoffset 0.05s linear, stroke 0.1s ease;
         }
         #boost-number {
-            position: absolute; inset: 0; display: grid; place-items: center;
+            position: absolute; right: 0; bottom: 0;
+            width: 170px; height: 170px; display: grid; place-items: center;
             font-size: 56px;
             font-weight: 900; text-shadow: 0 0 20px rgba(0,0,0,0.9);
+            z-index: 1;
         }
 
         /* --- Temporary match-event popup --- */
@@ -208,7 +211,7 @@
         <div class="menu-row">
             <span>Boost-Kreis</span>
             <label class="switch">
-                <input type="checkbox" id="toggle-boost" checked onchange="updateVisibility('boost-fill', this.checked)">
+                <input type="checkbox" id="toggle-boost" checked onchange="updateVisibility('boost-wrapper', this.checked)">
                 <span class="slider"></span>
             </label>
         </div>
@@ -305,8 +308,8 @@
                 <circle cx="85" cy="85" r="70" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="14"></circle>
                 <circle id="boost-fill" cx="85" cy="85" r="70"></circle>
             </svg>
-            <div id="boost-number">0</div>
         </div>
+        <div id="boost-number">0</div>
     </div>
 
     <!-- Separate leaderboard panels for the blue and orange teams -->
@@ -334,6 +337,8 @@
             playerName: "RandomLuck.",
             statsSize: "large",
             statsVisible: true,
+            boostVisible: true,
+            boostNumberVisible: true,
             columns: [
                 { key: "name", visible: true },
                 { key: "score", visible: true },
@@ -395,6 +400,8 @@ function loadOverlaySettings() {
             playerName: saved.playerName || defaults.playerName,
             statsSize: ["small", "medium", "large"].includes(saved.statsSize) ? saved.statsSize : defaults.statsSize,
             statsVisible: typeof saved.statsVisible === "boolean" ? saved.statsVisible : defaults.statsVisible,
+            boostVisible: typeof saved.boostVisible === "boolean" ? saved.boostVisible : defaults.boostVisible,
+            boostNumberVisible: typeof saved.boostNumberVisible === "boolean" ? saved.boostNumberVisible : defaults.boostNumberVisible,
             columns: validKeys.map(key => {
                 const configured = columns.find(column => column.key === key);
                 const defaultColumn = defaults.columns.find(column => column.key === key);
@@ -583,9 +590,15 @@ function applyOverlaySettings() {
     document.getElementById("orange-color-swatch").style.background = overlaySettings.orangeTeamColor;
     document.getElementById("player-name-setting").value = overlaySettings.playerName;
     document.getElementById("toggle-stats").checked = overlaySettings.statsVisible;
+    document.getElementById("toggle-boost").checked = overlaySettings.boostVisible;
+    document.getElementById("toggle-boost-num").checked = overlaySettings.boostNumberVisible;
     const statsContainer = document.getElementById("stats-container");
+    const boostWrapper = document.getElementById("boost-wrapper");
+    const boostNumber = document.getElementById("boost-number");
     applyStatsSize(overlaySettings.statsSize);
     if (statsContainer) statsContainer.classList.toggle("component-hidden", !overlaySettings.statsVisible);
+    if (boostWrapper) boostWrapper.classList.toggle("component-hidden", !overlaySettings.boostVisible);
+    if (boostNumber) boostNumber.classList.toggle("component-hidden", !overlaySettings.boostNumberVisible);
     renderColumnConfig();
     renderLeaderboardLayouts();
 }
@@ -672,6 +685,8 @@ function saveOverlaySettings() {
     overlaySettings.orangeTeamColor = document.getElementById("orange-team-color").value;
     overlaySettings.playerName = document.getElementById("player-name-setting").value.trim() || "RandomLuck.";
     overlaySettings.statsVisible = document.getElementById("toggle-stats").checked;
+    overlaySettings.boostVisible = document.getElementById("toggle-boost").checked;
+    overlaySettings.boostNumberVisible = document.getElementById("toggle-boost-num").checked;
     localStorage.setItem("rlo4obsOverlaySettings", JSON.stringify(overlaySettings));
     applyOverlaySettings();
     const menu = document.getElementById("settings-menu");
